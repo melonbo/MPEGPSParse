@@ -108,14 +108,23 @@ struct SYSHeader {
 };
 
 struct Descriptor {
-    // Placeholder for descriptor fields
-    // Depending on your descriptor structure, you can define appropriate fields
+    // ISO/IEC 13818-1: descriptor_tag(8) + descriptor_length(8) + descriptor_length 字节负载
     uint8_t descriptor_tag;
     uint8_t descriptor_length;
+    std::vector<uint8_t> data;
 
     void print() const {
         std::cout << "Descriptor Tag: " << static_cast<int>(descriptor_tag)
-                  << ", Descriptor Length: " << static_cast<int>(descriptor_length) << "\n";
+                  << ", Descriptor Length: " << static_cast<int>(descriptor_length);
+        if (!data.empty()) {
+            std::cout << " Data: ";
+            for (const auto &b : data) {
+                std::cout << std::setw(2) << std::setfill('0') << std::hex
+                          << static_cast<int>(b) << " ";
+            }
+            std::cout << std::dec;
+        }
+        std::cout << "\n";
     }
 };
 
@@ -384,6 +393,12 @@ public:
     SYSHeader readSYSHeader();
     PSMHeader readPSMHeader();
     PESHeader readPESHeader();
+    // 读取本 Pack 内剩余的全部 PES 包(一个 Pack 可含多个 PES)
+    std::vector<PESHeader> readPESList();
+    // 从当前位置到数据末尾剩余的字节数
+    int remainingBytes() const { return data.size() - bitPosition / 8; }
+    // 当前读位置是否是 00 00 01 起始码
+    bool atPESStart() const;
 
     int ps_header_len = 0;
     int sys_header_len = 0;

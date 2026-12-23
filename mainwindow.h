@@ -38,17 +38,17 @@ private:
     void init_menu();
     void init_table();
     void init_tree();
-    void buildTree(QTreeWidget* tree);
     void tree_add_ps_header(QTreeWidgetItem *item_root, PSHeader& header_ps);
     void tree_add_sys_header(QTreeWidgetItem *item_root, SYSHeader& header_sys);
     void tree_add_psm_header(QTreeWidgetItem *item_root, PSMHeader& header_psm);
-    void tree_add_pes_header(QTreeWidgetItem *item_root, PESHeader& header_pes);
+    void tree_add_pes_header(QTreeWidgetItem *item_root, PESHeader& header_pes, int index);
 
     void showHexData(QTextBrowser* textBrowser, const QByteArray& array);
     void getPacketsInfo(const QList<QByteArray>&packets);
-    QByteArray getPsHeader(const QByteArray &packet);
-    void addItemToTableWidget(int offset, int len, int header_ps_len, int header_sys_len, int header_psm_len, int header_pes_len);
-    void data_test();
+    bool parsePsPacket(PSStream &psStream, PSHeader &header_ps, SYSHeader &header_sys,
+                       PSMHeader &header_psm, std::vector<PESHeader> &pesList, int index);
+    void addItemToTableWidget(int offset, int len, int header_ps_len, int header_sys_len,
+                              int header_psm_len, int header_pes_len, bool parse_ok);
 
     void keyPressEvent(QKeyEvent *event) override {
         if (event->key() == Qt::Key_Escape) {

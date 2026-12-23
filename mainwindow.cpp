@@ -4,16 +4,11 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QTableWidget>
+#include <QBrush>
+#include <QDebug>
 
 QString hexToQString(int number, int width) {
     return QString::number(number, 16).toUpper().rightJustified(width, '0');
-}
-
-std::vector <uint8_t> packet = {0x00, 0x00, 0x01, 0xba, 0x44, 0x00, 0x04, 0x00, 0x04, 0x01, 0x00, 0x3a, 0x9b, 0xf8, 0x00, 0x00, 0x01, 0xbb, 0x00, 0x0c, 0x80, 0x1e, 0xff, 0xfd, 0xe1, 0x7f, 0xe0, 0xe8, 0x00, 0xc0, 0xc2, 0x00, 0x00, 0x00, 0x01, 0xbc, 0x00, 0x12, 0xe1, 0xff, 0x00, 0x00, 0x00, 0x08, 0x1b, 0xe0, 0x00, 0x00, 0x90, 0xc0, 0x00, 0x00, 0x45, 0xbd, 0xdc, 0xf4, 0x00, 0x00, 0x01, 0xe0, 0x2e, 0x3c, 0x80, 0xc0, 0x0a, 0x31, 0x00, 0x01, 0x00, 0x01, 0x11, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x67, 0x4d, 0x00, 0x1f, 0x9d, 0xa8, 0x14, 0x01, 0x6e, 0x9b, 0x80, 0x80, 0x80, 0xa0, 0x00, 0x00, 0x03, 0x00, 0x20, 0x00, 0x00, 0x06, 0x50, 0x80, 0x00, 0x00, 0x00, 0x01, 0x68, 0xee, 0x3c, 0x80, 0x00, 0x00, 0x00, 0x01, 0x65, 0xb8, 0x00, 0x00, 0x03, 0x03, 0x83, 0x30, 0x3f, 0xeb, 0x08, 0x6a, 0xea, 0xff, 0x03, 0xcd, 0xe0, 0x7d, 0xda, 0xe6, 0x1d, 0x50, 0xcd, 0x67, 0x46, 0x6b, 0x29, 0x2f, 0xd0, 0x39, 0x59, 0x14, 0xbf, 0x47, 0x1c};
-void MainWindow::data_test()
-{
-    QByteArray byteArray(reinterpret_cast<const char*>(packet.data()), packet.size());
-    emit sig_ps_packet(byteArray);
 }
 
 MainWindow::MainWindow(QWidget *parent) :
@@ -42,7 +37,6 @@ void MainWindow::init_ui()
 
     this->resize(1200, 800);
     startFileReaderThread("F:\\share\\out-01.ps");
-    //data_test();
 }
 
 void MainWindow::init_menu()
@@ -105,52 +99,34 @@ void MainWindow::init_table()
 void MainWindow::init_tree()
 {
     ui->treeWidget->setHeaderHidden(true);
-    //buildTree(ui->treeWidget);
-}
-
-void MainWindow::buildTree(QTreeWidget* treeWidget)
-{
-    // 清空树
-    treeWidget->clear();
-
-    // 创建根节点
-    QTreeWidgetItem *rootItem = new QTreeWidgetItem(treeWidget);
-    rootItem->setText(0, "Root Node");
-
-    // 创建子节点
-    QTreeWidgetItem *childItem1 = new QTreeWidgetItem(rootItem);
-    childItem1->setText(0, "Child Node 1");
-
-    QTreeWidgetItem *childItem2 = new QTreeWidgetItem(rootItem);
-    childItem2->setText(0, "Child Node 2");
-
-    // 创建子节点的子节点
-    QTreeWidgetItem *grandChildItem = new QTreeWidgetItem(childItem1);
-    grandChildItem->setText(0, "Grandchild Node 1");
-
-    // 展开根节点
-    treeWidget->expandAll();
 }
 
 void MainWindow::showHexData(QTextBrowser* textBrowser, const QByteArray& array)
 {
     textBrowser->clear();
-    QString header;
-    QString hex;
-    QString show_text;
-    int size = array.size();
-    if(size>200) size=200;
 
-    for(int i=0; i<=size/16; i++)
+    const int maxBytes = 200;                // 最多显示的字节数
+    const int total = array.size();
+    const int size = qMin(total, maxBytes);  // 本次实际显示的字节数
+
+    QString show_text;
+    for(int i=0; i<size; i+=16)
     {
         show_text += "$";
         show_text += QString::number(i, 16).rightJustified(8, '0') + " ";
-        for(int j=0; j<16; j++)
+
+        // 最后一行可能不足 16 字节，只输出到 size 为止，避免越界读取
+        const int lineEnd = qMin(i+16, size);
+        for(int j=i; j<lineEnd; j++)
         {
-            show_text += QString::asprintf("%02X", (unsigned char)array[i*16+j])+QString(" ");
+            show_text += QString::asprintf("%02X", (unsigned char)array.at(j))+QString(" ");
         }
         show_text += "\n";
     }
+
+    if(total > size)
+        show_text += QString("... %1 bytes in total, only the first %2 are shown").arg(total).arg(size);
+
     textBrowser->setPlainText(show_text);
 }
 
@@ -162,6 +138,7 @@ void MainWindow::startFileReaderThread(const QString &filePath) {
 
 void MainWindow::onDataReady(const QList <QByteArray> &segments) {
     packets = segments;
+    ui->tableWidget->setRowCount(0); // 清空上一次的结果，否则行数会与 packets 错位
     getPacketsInfo(packets);
 }
 
@@ -177,10 +154,26 @@ void MainWindow::getPacketsInfo(const QList<QByteArray>&packets)
         PSHeader header_ps;
         SYSHeader header_sys;
         PSMHeader header_psm;
-        PESHeader header_pes;
+        std::vector<PESHeader> pesList;
 
         PSStream psStream(packet);
 
+        bool parse_ok = parsePsPacket(psStream, header_ps, header_sys, header_psm, pesList, i);
+
+        addItemToTableWidget(offset, len, psStream.ps_header_len, psStream.sys_header_len, psStream.psm_header_len, psStream.pes_header_len, parse_ok);
+        offset += packet.size();
+    }
+}
+
+bool MainWindow::parsePsPacket(PSStream &psStream, PSHeader &header_ps, SYSHeader &header_sys,
+                               PSMHeader &header_psm, std::vector<PESHeader> &pesList, int index)
+{
+    // readPSMHeader/readPESList 是边解析边推进的，中途抛异常会留下半成品长度，
+    // 而结构体本身并未填充完整，调用方一旦据此建树就会读到未初始化数据，必须作废。
+    // readPSHeader/readSYSHeader 是返回前一次性赋值，抛异常时长度仍为 0，无需处理。
+    bool pes_started = false;
+
+    try {
         header_ps = psStream.readPSHeader();
         if(psStream.ps_header_len)
             header_ps.print();
@@ -198,18 +191,28 @@ void MainWindow::getPacketsInfo(const QList<QByteArray>&packets)
         }
 
         if(psStream.ps_header_len){
-            header_pes = psStream.readPESHeader();
-            if(psStream.pes_header_len)
-                header_pes.print();
+            pes_started = true;
+            // 一个 Pack 内可能包含多个 PES 包，全部解析
+            pesList = psStream.readPESList();
+            for(const auto &ph : pesList)
+                ph.print();
         }
 
-        addItemToTableWidget(offset, len, psStream.ps_header_len, psStream.sys_header_len, psStream.psm_header_len, psStream.pes_header_len);
-        //printf("%d %d %d %d %d\n", offset, len, header_len, pcr, mux_rate);
-        offset += packet.size();
+        return true;
+    }
+    catch (const std::exception &e) {
+        qWarning() << "packet #" << index << "parse failed:" << e.what();
+        if(pes_started){
+            psStream.pes_header_len = 0;
+            pesList.clear();
+        } else {
+            psStream.psm_header_len = 0;
+        }
+        return false;
     }
 }
 
-void MainWindow::addItemToTableWidget(int offset, int len, int header_ps_len, int header_sys_len, int header_psm_len, int header_pes_len)
+void MainWindow::addItemToTableWidget(int offset, int len, int header_ps_len, int header_sys_len, int header_psm_len, int header_pes_len, bool parse_ok)
 {
     int rowCount = ui->tableWidget->rowCount(); // 获取当前行数
     ui->tableWidget->insertRow(rowCount); // 在最后一行插入新行
@@ -220,6 +223,12 @@ void MainWindow::addItemToTableWidget(int offset, int len, int header_ps_len, in
     ui->tableWidget->setItem(rowCount, 3, new QTableWidgetItem(QString::number(header_sys_len)));
     ui->tableWidget->setItem(rowCount, 4, new QTableWidgetItem(QString::number(header_psm_len)));
     ui->tableWidget->setItem(rowCount, 5, new QTableWidgetItem(QString::number(header_pes_len)));
+
+    if(!parse_ok){ // 解析失败的包整行标红，便于定位
+        for(int col=0; col<ui->tableWidget->columnCount(); col++)
+            ui->tableWidget->item(rowCount, col)->setForeground(QBrush(Qt::red));
+    }
+
     if(rowCount==0)
         ui->tableWidget->selectRow(rowCount);
 }
@@ -230,42 +239,30 @@ void MainWindow::slot_build_tree(QByteArray& packet)
     PSHeader header_ps;
     SYSHeader header_sys;
     PSMHeader header_psm;
-    PESHeader header_pes;
+    std::vector<PESHeader> pesList;
 
     PSStream psStream(packet);
 
-    header_ps = psStream.readPSHeader();
-    if(psStream.ps_header_len)
-        header_ps.print();
-
-    if(psStream.ps_header_len){
-        header_sys = psStream.readSYSHeader();
-        if(psStream.sys_header_len)
-            header_sys.print();
-    }
-
-    if(psStream.sys_header_len){
-        header_psm = psStream.readPSMHeader();
-        if(psStream.psm_header_len)
-            header_psm.print();
-    }
-
-    if(psStream.ps_header_len){
-        header_pes = psStream.readPESHeader();
-        if(psStream.pes_header_len)
-            header_pes.print();
-    }
+    bool parse_ok = parsePsPacket(psStream, header_ps, header_sys, header_psm, pesList,
+                                  ui->tableWidget->currentRow());
 
     printf("header ps len %d\n", psStream.ps_header_len);
     printf("header sys len %d\n", psStream.sys_header_len);
     printf("header psm len %d\n", psStream.psm_header_len);
     printf("header pes len %d\n", psStream.pes_header_len);
+    printf("pes packet count %d\n", (int)pesList.size());
     printf("header len all %d\n", psStream.ps_header_len+psStream.sys_header_len+psStream.psm_header_len+psStream.pes_header_len);
 
     ui->treeWidget->clear();
     // 创建根节点
     QTreeWidgetItem *item_root = new QTreeWidgetItem(ui->treeWidget);
     item_root->setText(0, "Pack");
+
+    if(!parse_ok){ // 解析中断时给出可见提示，而不是静默展示半成品
+        QTreeWidgetItem *item_error = new QTreeWidgetItem(item_root);
+        item_error->setText(0, "parse failed: packet is truncated or malformed");
+        item_error->setForeground(0, QBrush(Qt::red));
+    }
 
     //创建PSHeader
     if(psStream.ps_header_len)
@@ -279,9 +276,9 @@ void MainWindow::slot_build_tree(QByteArray& packet)
     if(psStream.psm_header_len)
     tree_add_psm_header(item_root, header_psm);
 
-    //创建PESHeader
-    if(psStream.ps_header_len)
-    tree_add_pes_header(item_root, header_pes);
+    //创建PESHeader(一个 Pack 可能包含多个 PES)
+    for (size_t pi = 0; pi < pesList.size(); ++pi)
+        tree_add_pes_header(item_root, pesList[pi], (int)pi);
 
     ui->treeWidget->expandAll();
 }
@@ -487,22 +484,31 @@ void MainWindow::tree_add_psm_header(QTreeWidgetItem *item_root, PSMHeader& head
     item_psm_program_stream_info_length->setText(0, str_psm_program_stream_info_length);
 
     QTreeWidgetItem *item_psm_program_stream_descriptors = new QTreeWidgetItem(item_psm_header);
-    QString str_psm_program_stream_descriptors = QString("program_stream_descriptors (%1)").arg(header_psm.program_stream_info_length/sizeof(Descriptor));
+    QString str_psm_program_stream_descriptors = QString("program_stream_descriptors (%1)").arg((int)header_psm.program_descriptors.size());
     item_psm_program_stream_descriptors->setText(0, str_psm_program_stream_descriptors);
 
-    for (int i = 0; i < header_psm.program_stream_info_length/sizeof(Descriptor); ++i)
+    for (int i = 0; i < (int)header_psm.program_descriptors.size(); ++i)
     {
+        const Descriptor &desc = header_psm.program_descriptors.at(i);
+
         QTreeWidgetItem *item_psm_program_stream_descriptors_index = new QTreeWidgetItem(item_psm_program_stream_descriptors);
         QString str_psm_program_stream_descriptors_index = QString::number(i);
         item_psm_program_stream_descriptors_index->setText(0, str_psm_program_stream_descriptors_index);
 
-        QTreeWidgetItem *item_psm_program_stream_descriptors_index_descriptor_tag = new QTreeWidgetItem(item_psm_program_stream_descriptors);
-        QString str_psm_program_stream_descriptors_index_descriptor_tag = QString("descriptor_tag=")+QString::number(header_psm.program_descriptors.at(i).descriptor_tag)+" (8bits)";
+        QTreeWidgetItem *item_psm_program_stream_descriptors_index_descriptor_tag = new QTreeWidgetItem(item_psm_program_stream_descriptors_index);
+        QString str_psm_program_stream_descriptors_index_descriptor_tag = QString("descriptor_tag=")+QString::number(desc.descriptor_tag)+" (8bits)";
         item_psm_program_stream_descriptors_index_descriptor_tag->setText(0, str_psm_program_stream_descriptors_index_descriptor_tag);
 
-        QTreeWidgetItem *item_psm_program_stream_descriptors_index_descriptor_length = new QTreeWidgetItem(item_psm_program_stream_descriptors);
-        QString str_psm_program_stream_descriptors_index_descriptor_length = QString("descriptor_length=")+QString::number(header_psm.program_descriptors.at(i).descriptor_length)+" (8bits)";
+        QTreeWidgetItem *item_psm_program_stream_descriptors_index_descriptor_length = new QTreeWidgetItem(item_psm_program_stream_descriptors_index);
+        QString str_psm_program_stream_descriptors_index_descriptor_length = QString("descriptor_length=")+QString::number(desc.descriptor_length)+" (8bits)";
         item_psm_program_stream_descriptors_index_descriptor_length->setText(0, str_psm_program_stream_descriptors_index_descriptor_length);
+
+        if(!desc.data.empty()){
+            QString hex;
+            for(const auto &b : desc.data) hex += QString("%1 ").arg((unsigned char)b, 2, 16, QChar('0'));
+            QTreeWidgetItem *item_psm_program_stream_descriptors_index_data = new QTreeWidgetItem(item_psm_program_stream_descriptors_index);
+            item_psm_program_stream_descriptors_index_data->setText(0, QString("data=$")+hex.toUpper());
+        }
     }
 
     QTreeWidgetItem *item_psm_elementary_stream_map_length = new QTreeWidgetItem(item_psm_header);
@@ -537,10 +543,10 @@ void MainWindow::tree_add_psm_header(QTreeWidgetItem *item_root, PSMHeader& head
     item_psm_crc->setText(0, str_psm_crc);
 }
 
-void MainWindow::tree_add_pes_header(QTreeWidgetItem *item_root, PESHeader& header_pes)
+void MainWindow::tree_add_pes_header(QTreeWidgetItem *item_root, PESHeader& header_pes, int index)
 {
     QTreeWidgetItem *item_pes_header = new QTreeWidgetItem(item_root);
-    item_pes_header->setText(0, "pes header");
+    item_pes_header->setText(0, QString("pes header #%1").arg(index));
 
     QTreeWidgetItem *item_pes_pack_start_code = new QTreeWidgetItem(item_pes_header);
     QString str_pes_pack_start_code = QString("pcaket_start_code_prefix=$")+hexToQString(header_pes.packet_start_code_prefix, 6)+" (24bits)";
@@ -742,6 +748,10 @@ void MainWindow::onTableWidgetRowSelected()
     if (!selectedIndexes.isEmpty()) {
         // 获取选择的第一行的索引
         int row = selectedIndexes.first().row();
+        if(row < 0 || row >= packets.size()){ // 行数与 packets 不一致时避免越界
+            qWarning() << "row" << row << "out of range, packets =" << packets.size();
+            return;
+        }
         qDebug() << "select row " << row;
         QByteArray packet = packets.at(row);
         emit sig_ps_packet(packet);

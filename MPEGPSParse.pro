@@ -28,7 +28,6 @@ CONFIG += c++11
 SOURCES += \
         main.cpp \
         mainwindow.cpp \
-    file_reader.cpp \
     PSStream.cpp
 
 HEADERS += \
